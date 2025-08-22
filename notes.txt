@@ -1,0 +1,5 @@
+todo:
+- implement zoom effect
+- implement mousein/mouseout
+- implement keyboard bindings
+- shaders
