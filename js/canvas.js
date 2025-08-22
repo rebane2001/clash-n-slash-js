@@ -54,15 +54,38 @@ function drawUnknown(c) {
 }
 
 function getMesh(mesh) {
-    const outputMesh = {};
-    const centeredRegex = /^\/mesh\/centered-(\d+)x(\d+).xml$/;
+    const CENTERED_MESHES = {
+        "/mesh/bg.xml": [800,600],
+        "/mesh/homeplanet/small/01/planet.xml": [128,128],
+    }
+    if (mesh == "/mesh/none.xml") {
+        return {
+            width: 0,
+            height: 0,
+            x: 0,
+            y: 0,
+            collide: ()=>false,
+            render: ()=>0,
+        }
+    }
+    let outputMesh = {};
+    const centeredRegex = /^\/mesh\/centered-(\d+)x(\d+)-?(fliph.|.)xml$/;
     if (centeredRegex.test(mesh)) {
         const match = centeredRegex.exec(mesh);
-        outputMesh.width = match[1];
-        outputMesh.height = match[2];
+        outputMesh.width = parseFloat(match[1]);
+        outputMesh.height = parseFloat(match[2]);
         outputMesh.x = -outputMesh.width/2;
         outputMesh.y = -outputMesh.height/2;
-
+        if (match[3] == "fliph.") {
+            outputMesh.x += outputMesh.width;
+            outputMesh.width = -outputMesh.width;
+        }
+    }
+    if (CENTERED_MESHES[mesh]) {
+        outputMesh.width = CENTERED_MESHES[mesh][0];
+        outputMesh.height = CENTERED_MESHES[mesh][1];
+        outputMesh.x = -outputMesh.width/2;
+        outputMesh.y = -outputMesh.height/2;
     }
     if (!outputMesh.width) {
         console.warn(`Unknown mesh: ${mesh}`);
@@ -73,12 +96,40 @@ function getMesh(mesh) {
             y: 0,
         };
     }
-    outputMesh.render = (img, x, y) => {
+    outputMesh.render = (img, c) => {
+        if (!img) return;
         if (!img.complete) return;
-        ctx.drawImage(img, x+outputMesh.x, y+outputMesh.y, outputMesh.width, outputMesh.height);
+        if (!img.naturalWidth) return;
+        const x = c.x;
+        const y = c.y;
+        //ctx.drawImage(img, x+outputMesh.x*c.zoomX+c.orbitX, y+outputMesh.y*c.zoomY+c.orbitY, outputMesh.width*c.zoomX, outputMesh.height*c.zoomY);
+        ctx.save();
+        ctx.translate(x+outputMesh.x*c.zoomX+c.orbitX, y+outputMesh.y*c.zoomY+c.orbitY);
+        //ctx.strokeStyle = "#F003";
+        //ctx.strokeRect(0,0,outputMesh.width*c.zoomX, outputMesh.height*c.zoomY);
+        if (c.rot) {
+            ctx.translate(outputMesh.width*c.zoomX/2,outputMesh.height*c.zoomY/2);
+            ctx.rotate(c.rot);
+            ctx.translate(-outputMesh.width*c.zoomX/2,-outputMesh.height*c.zoomY/2);
+        }
+        //ctx.strokeRect(0,0,outputMesh.width*c.zoomX, outputMesh.height*c.zoomY);
+        ctx.drawImage(img, 0, 0, outputMesh.width*c.zoomX, outputMesh.height*c.zoomY);
+        ctx.restore();
     }
-    outputMesh.collide = (x, y, x2, y2) => {
-        const bounds = [x+outputMesh.x, y+outputMesh.y, outputMesh.width, outputMesh.height];
+    outputMesh.collide = (c, [x2,y2]) => {
+        const x = c.x;
+        const y = c.y;
+        const bounds = [x-c.width/2*c.zoomX+c.orbitX, y-c.height/2*c.zoomY+c.orbitY, c.width*c.zoomX, c.height*c.zoomY];
+        //ctx.fillStyle = "red";
+        //ctx.fillRect(...bounds);
+        //console.table([bounds,[x2>=bounds[0],x2<bounds[0]+bounds[2],y2>=bounds[1],y2<bounds[1]+bounds[3]]]);
+        return (x2>=bounds[0]&&x2<bounds[0]+bounds[2]&&y2>=bounds[1]&&y2<bounds[1]+bounds[3]);
+    }
+    outputMesh.collideTex = (c, [x2,y2]) => {
+        const x = c.x;
+        const y = c.y;
+        const bounds = [x+outputMesh.x*c.zoomX, y+outputMesh.y*c.zoomY, outputMesh.width*c.zoomX, outputMesh.height*c.zoomY];
+        //console.table([bounds,[x2>=bounds[0],x2<bounds[0]+bounds[2],y2>=bounds[1],y2<bounds[1]+bounds[3]]]);
         return (x2>=bounds[0]&&x2<bounds[0]+bounds[2]&&y2>=bounds[1]&&y2<bounds[1]+bounds[3]);
     }
     //return (img, x, y) => ctx.drawImage(img, x-width/2, y-height/2, width, height);
@@ -98,29 +149,33 @@ function getMesh(mesh) {
 // }
 
 async function drawComponent(c) {
-    drawUnknown(c);
+    
     //drawUnknown({name:"mouse", x:mousePos[0], y:mousePos[1]});
     if (c.visual) {
-        const mat = await getJson(c.visual.material);
+        const mat = c.visual.material?(await getJson(c.visual.material)):null;
         const mesh = getMesh(c.visual.mesh);
-        const tex = await getImg(c.visual.texstage);
-        mesh.render(tex, c.x, c.y);
+        const tex = c.visual.texstage?(await getImg(c.visual.texstage)):null;
+        mesh.render(tex, c);
 
-        if ((mouseClicked && c.action) || c.effects.mouseIn || c.effects.mouseOut) {
-            const mouseCollide = mesh.collide(c.x,c.y,...mousePos);
-            if (!c.mouseIn && mouseCollide && c.effects.mouseIn) {
-                activateEffect(c,c.effects.mouseIn);
+        if ((mouseClicked && c.action) || c.effects.find(e=>e.name=="mousein") || c.effects.find(e=>e.name=="mouseout")) {
+            const mouseCollide = mesh.collide(c,mousePos);
+            if (!c.mouseIn && mouseCollide && c.effects.find(e=>e.name=="mousein")) {
+                activateEffect(c,c.effects.find(e=>e.name=="mousein"));
             }
-            if (c.mouseIn && !mouseCollide && c.effects.mouseOut) {
-                activateEffect(c,c.effects.mouseOut);
+            if (c.mouseIn && !mouseCollide && c.effects.find(e=>e.name=="mouseout")) {
+                activateEffect(c,c.effects.find(e=>e.name=="mouseout"));
             }
-            if (mouseClicked && c.action)
+            if (mouseClicked && mouseCollide && c.action)
                 c.action();
             c.mouseIn = mouseCollide;
         }
-        //if (!c.mouseIn)
-        //console.log(mat,mesh,tex);
-        //debugger;
     }
+    if (c.caption) {
+        ctx.font = "16px serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(getString(c.caption), c.x, c.y);
+    }
+    if (!c.visual) drawUnknown(c);
 }
 

@@ -22,19 +22,34 @@ function xmlToJson(xml) {
             json["value"] = xml.textContent;
     }
     for (const x of [...xml.children]) {
+        const getObjectName = x.getAttribute("name")?.length;
+        const nodeName = getObjectName?x.getAttribute("name"):x.nodeName;
+        if (getObjectName) x.removeAttribute("name");
         // if (x.getAttributeNames().length)
         //     console.warn(xml, "has attributes");
-        if (xml.nodeName == "rootcomponent" && x.nodeName == "component") {
+        if (["hierarchy"].includes(xml.nodeName) && nodeName == "object") {
+            json["objects"] = [...(json["objects"]??[]), xmlToJson(x)];
+            continue;
+        }
+        if (["rootcomponent", "component"].includes(xml.nodeName) && nodeName == "component") {
             json["components"] = [...(json["components"]??[]), xmlToJson(x)];
             continue;
         }
-        if (["effects", "vertices","indices"].includes(x.nodeName)) {
-            json[x.nodeName] = [...x.children].map(e=>xmlToJson(e));
+        if (["level"].includes(xml.nodeName) && nodeName == "schedule") {
+            json["scheduled"] = [...(json["scheduled"]??[]), xmlToJson(x)];
             continue;
         }
-        if (x.nodeName in json)
-            console.warn("overwrote", x.nodeName, "in", json, xml);
-        json[x.nodeName] = (x.children.length || x?.getAttributeNames()?.length) ? xmlToJson(x) : x.textContent;
+        if (["level"].includes(xml.nodeName) && ["enableshipup","enableweapon","disableplanetupgrade","disableshipupgrade"].includes(nodeName)) {
+            json[nodeName] = [...(json[nodeName]??[]), xmlToJson(x)];
+            continue;
+        }
+        if (["effects", "vertices","indices"].includes(nodeName)) {
+            json[nodeName] = [...x.children].map(e=>xmlToJson(e));
+            continue;
+        }
+        if (nodeName in json)
+            console.warn("overwrote", nodeName, "in", json, xml);
+        json[nodeName] = (x.children.length || x?.getAttributeNames()?.length) ? xmlToJson(x) : x.textContent;
     }
     return json;
 }
@@ -50,11 +65,47 @@ async function getJson(path) {
 async function getImg(path) {
     if (cachedImg.has(path)) return cachedImg.get(path);
     const img = new Image();
-    img.src = DATA_FOLDER + path;
+    img.src = DATA_FOLDER + path.replace(".dds", ".png");
     cachedImg.set(path, img);
     // await new Promise((resolve, reject) => {
     //     img.onload = () => resolve(img.height)
     //     img.onerror = reject
     // });
     return img;
+}
+
+function recursiveStringBuild(obj, tree, last) {
+    let strings = [];
+    Object.entries(last).forEach(([k,v]) => {
+        const newTree = [...tree, k];
+        if (typeof v == 'string') {
+            strings.push(["$" + newTree.join("."),v]);
+        } else {
+            strings = [...strings, ...recursiveStringBuild(obj, newTree, v)];
+        }
+    });
+    return strings;   
+}
+
+let GAME_STRINGS = {};
+async function loadStrings() {
+    const data = await getJson("language/English-1252.xml");
+    const strings = {Language:{Default:data["hierarchy"]["English"]}};
+    GAME_STRINGS = Object.fromEntries(recursiveStringBuild(strings, [], strings));
+}
+
+function getString(s) {
+    if (GAME_STRINGS[s])
+        return GAME_STRINGS[s];
+    return s.split("$").map((e,i)=>[GAME_STRINGS["$"+e.split(" ")[0]]??((i?"$":"")+e.split(" ")[0]),...e.split(" ").slice(1)].join(" ")).join("");
+}
+
+async function preLoadAll(){
+    console.log("Getting preload lists...");
+    const preloadListXmls = ["bullets.xml","fonts.xml","materials.xml","meshes.xml","objects.xml","shaders.xml","textures.xml","weapons.xml"];
+    let preloadLists = await Promise.all(preloadListXmls.map(e=>getJson("preload/" + e)));
+    preloadLists = preloadLists.map(e=>e.hierarchy.objects.map(x=>x.value)).flat();
+    console.log("Preloading...");
+    await Promise.all(preloadLists.map(e=>e.split(".").at(-1)=="xml"?getJson(e):getImg(e)));
+    console.log("Preload complete!");
 }
