@@ -1,4 +1,5 @@
 let guiJson;
+let sfxVol = 0.1;
 let gameObjects = [];
 let levelData = {};
 let schedule = [];
@@ -114,7 +115,8 @@ async function main() {
     //await setGui("gui/victoryscreen.xml");
     //await setGui("level/mainmenu.xml");
     //await setLevel("level/mainmenu.xml");
-    await setLevel("level/original/001.xml");
+    //await setLevel("level/original/001.xml");
+    await setLevel("level/original/004.xml");
     requestAnimationFrame(render);
 }
 
@@ -124,12 +126,17 @@ async function render() {
     for (const e of toSpawn) {
         const gameObj = initGuiComponent((await getJson(e.object)).object);
         const randomRad = Math.random()*2*Math.PI;
-        gameObj.x = Math.cos(randomRad)*e.orbitradius;
-        gameObj.y = -Math.sin(randomRad)*e.orbitradius;
+        if (e.orbitradius) {
+            gameObj.x = Math.cos(randomRad)*e.orbitradius;
+            gameObj.y = -Math.sin(randomRad)*e.orbitradius;
+            gameObj.orbitradius = e.orbitradius;
+        }
         gameObj.obj = true;
         gameObj.props = e.props;
         gameObjects.push(gameObj);
     }
+    // todo: only when in a level
+    await processWeapon();
     schedule = schedule.filter(e=>e.time>(Date.now() - levelData.levelStart));
     for (const component of gameObjects) {
         if (component.effects) {

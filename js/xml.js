@@ -1,6 +1,7 @@
 const cachedXml = new Map();
 const cachedJson = new Map();
 const cachedImg = new Map();
+const cachedSnd = new Map();
 
 const DATA_FOLDER = "data/";
 
@@ -47,7 +48,7 @@ function xmlToJson(xml) {
             json[nodeName] = [...(json[nodeName]??[]), xmlToJson(x)];
             continue;
         }
-        if (["effects", "vertices","indices"].includes(nodeName)) {
+        if (["effects", "vertices","indices","bullets"].includes(nodeName)) {
             json[nodeName] = [...x.children].map(e=>xmlToJson(e));
             continue;
         }
@@ -76,6 +77,18 @@ async function getImg(path) {
     //     img.onerror = reject
     // });
     return img;
+}
+
+async function getSnd(path) {
+    if (cachedSnd.has(path)) return cachedSnd.get(path);
+    const snd = new Audio();
+    snd.src = DATA_FOLDER + path;
+    cachedSnd.set(path, snd);
+    // await new Promise((resolve, reject) => {
+    //     snd.onload = () => resolve(snd.height)
+    //     snd.onerror = reject
+    // });
+    return snd;
 }
 
 function recursiveStringBuild(obj, tree, last) {
