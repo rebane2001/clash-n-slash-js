@@ -79,6 +79,7 @@ async function getMesh(mesh) {
             x: 0,
             y: 0,
             collide: ()=>false,
+            collideTex: ()=>false,
             render: ()=>0,
         }
     }
@@ -129,23 +130,32 @@ async function getMesh(mesh) {
         const y = c.y;
         //ctx.drawImage(img, x+outputMesh.x*c.zoomX+c.orbitX, y+outputMesh.y*c.zoomY+c.orbitY, outputMesh.width*c.zoomX, outputMesh.height*c.zoomY);
         ctx.save();
-        ctx.translate(x+outputMesh.x*c.zoomX+c.orbitX, y+outputMesh.y*c.zoomY+c.orbitY);
+        let zoomX = c.zoomX;
+        let zoomY = c.zoomY;
+        // todo: dont hardcode
+        // todo: also implement in collide
+        if (c.z == 1600) {
+            zoomX /= 3.45;
+            zoomY /= 3.45;
+        }
+        ctx.translate(x+outputMesh.x*zoomX+c.orbitX, y+outputMesh.y*zoomY+c.orbitY);
         //ctx.strokeStyle = "#F003";
-        //ctx.strokeRect(0,0,outputMesh.width*c.zoomX, outputMesh.height*c.zoomY);
+        //ctx.strokeRect(0,0,outputMesh.width*zoomX, outputMesh.height*zoomY);
         if (c.rot || c?.props?.targeted) {
             let rotAmount = c.rot ?? 0;
             if (c?.props?.targeted) {
                 rotAmount -= Math.atan2(x,y);
             }
-            ctx.translate(outputMesh.width*c.zoomX/2,outputMesh.height*c.zoomY/2);
+            ctx.translate(outputMesh.width*zoomX/2,outputMesh.height*zoomY/2);
             ctx.rotate(rotAmount);
-            ctx.translate(-outputMesh.width*c.zoomX/2,-outputMesh.height*c.zoomY/2);
+            ctx.translate(-outputMesh.width*zoomX/2,-outputMesh.height*zoomY/2);
         }
-        //ctx.strokeRect(0,0,outputMesh.width*c.zoomX, outputMesh.height*c.zoomY);
+        //ctx.strokeRect(0,0,outputMesh.width*zoomX, outputMesh.height*zoomY);
         if (outputMesh.color) {
+            // we might want to consider caching these
             img = colorize(img, outputMesh.color);
         }
-        ctx.drawImage(img, 0, 0, outputMesh.width*c.zoomX, outputMesh.height*c.zoomY);
+        ctx.drawImage(img, 0, 0, outputMesh.width*zoomX, outputMesh.height*zoomY);
         ctx.restore();
     }
     outputMesh.collide = (c, [x2,y2]) => {
@@ -202,19 +212,20 @@ async function drawComponent(c) {
                 tex = await getImg(texName);
             }
             mesh.render(tex, c);
-        }
 
-        if ((mouseClicked && c.action) || c.effects.find(e=>e.name=="mousein") || c.effects.find(e=>e.name=="mouseout")) {
-            const mouseCollide = mesh.collide(c,mousePos);
-            if (!c.mouseIn && mouseCollide && c.effects.find(e=>e.name=="mousein")) {
-                activateEffect(c,c.effects.find(e=>e.name=="mousein"));
+            // todo: not sure if for every visual
+            if ((mouseClicked && c.action) || c.effects.find(e=>e.name=="mousein") || c.effects.find(e=>e.name=="mouseout")) {
+                const mouseCollide = mesh.collide(c,mousePos);
+                if (!c.mouseIn && mouseCollide && c.effects.find(e=>e.name=="mousein")) {
+                    activateEffect(c,c.effects.find(e=>e.name=="mousein"));
+                }
+                if (c.mouseIn && !mouseCollide && c.effects.find(e=>e.name=="mouseout")) {
+                    activateEffect(c,c.effects.find(e=>e.name=="mouseout"));
+                }
+                if (mouseClicked && mouseCollide && c.action)
+                    c.action();
+                c.mouseIn = mouseCollide;
             }
-            if (c.mouseIn && !mouseCollide && c.effects.find(e=>e.name=="mouseout")) {
-                activateEffect(c,c.effects.find(e=>e.name=="mouseout"));
-            }
-            if (mouseClicked && mouseCollide && c.action)
-                c.action();
-            c.mouseIn = mouseCollide;
         }
     }
     if (c.caption) {
