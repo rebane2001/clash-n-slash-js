@@ -16,7 +16,7 @@ function activateEffect(component,effect) {
         effect.zoom.active = true;
     effect.startTime = Date.now();
     if (effect.visual)
-        component.visual = effect.visual;
+        component.visual = [...(component.visual??[]),effect.visual];
     if (effect.xposition)
         component.x = parseFloat(effect.xposition);
     if (effect.yposition)
@@ -60,14 +60,24 @@ async function setGui(path) {
 function expandSchedule(scheduled) {
     const sched = [];
     scheduled.forEach(s=>{
+        // todo: should we have randomness here?
         const timeDelta = s.endtime - s.begintime;
+        // temp lyra
+        // if (s.object.includes("cask"))
+        //     s.begintime = 0;
         const count = parseInt(s.count);
         for (let i = 0; i<count; i++) {
-            sched.push({
+            const obj = {
                 object: s.object,
+                props: {},
                 orbitradius: parseFloat(s.orbitradius),
-                time: timeDelta/(count-1)*i+parseInt(s.begintime),
-            });    
+                time: timeDelta/Math.max(1,count-1)*i+parseInt(s.begintime),
+            }
+            if ("zoom" in s)
+                obj.props.zoom = true;
+            if ("targeted" in s)
+                obj.props.targeted = true;
+            sched.push(obj);    
         }
     });
     return sched;
@@ -101,7 +111,7 @@ async function main() {
     //await setGui("gui/mainscreen.xml");
     //await setGui("gui/comix/comix1-1.xml");
     //await setGui("gui/selectlevelscreen.xml");
-    await setGui("gui/victoryscreen.xml");
+    //await setGui("gui/victoryscreen.xml");
     //await setGui("level/mainmenu.xml");
     //await setLevel("level/mainmenu.xml");
     await setLevel("level/original/001.xml");
@@ -117,6 +127,7 @@ async function render() {
         gameObj.x = Math.cos(randomRad)*e.orbitradius;
         gameObj.y = -Math.sin(randomRad)*e.orbitradius;
         gameObj.obj = true;
+        gameObj.props = e.props;
         gameObjects.push(gameObj);
     }
     schedule = schedule.filter(e=>e.time>(Date.now() - levelData.levelStart));

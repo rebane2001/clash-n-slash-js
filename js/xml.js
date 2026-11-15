@@ -43,6 +43,10 @@ function xmlToJson(xml) {
             json[nodeName] = [...(json[nodeName]??[]), xmlToJson(x)];
             continue;
         }
+        if (["object"].includes(xml.nodeName) && ["shard", "visual"].includes(nodeName)) {
+            json[nodeName] = [...(json[nodeName]??[]), xmlToJson(x)];
+            continue;
+        }
         if (["effects", "vertices","indices"].includes(nodeName)) {
             json[nodeName] = [...x.children].map(e=>xmlToJson(e));
             continue;

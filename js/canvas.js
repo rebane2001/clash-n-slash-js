@@ -53,7 +53,21 @@ function drawUnknown(c) {
     ctx.fillText(c.name, c.x, c.y);
 }
 
-function getMesh(mesh) {
+function colorize(img, color) {
+    const w = img.width;
+    const h = img.height;
+    const oCanvas = new OffscreenCanvas(w, h);
+    const oCtx = oCanvas.getContext("2d");
+    oCtx.fillStyle = color;
+    oCtx.fillRect(0, 0, w, h);
+    oCtx.globalCompositeOperation = "multiply";
+    oCtx.drawImage(img, 0, 0);
+    oCtx.globalCompositeOperation = "destination-in";
+    oCtx.drawImage(img, 0, 0);
+    return oCanvas;
+}
+
+async function getMesh(mesh) {
     const CENTERED_MESHES = {
         "/mesh/bg.xml": [800,600],
         "/mesh/homeplanet/small/01/planet.xml": [128,128],
@@ -87,6 +101,17 @@ function getMesh(mesh) {
         outputMesh.x = -outputMesh.width/2;
         outputMesh.y = -outputMesh.height/2;
     }
+    const caskRegex = /^\/mesh\/cask\/(.*).xml$/;
+    const caskResult = caskRegex.exec(mesh);
+    if (caskResult) {
+        outputMesh.width = 32;
+        outputMesh.height = 32;
+        outputMesh.x = -16;
+        outputMesh.y = -16;
+        // todo: idk if the getjson here is a good idea - maybe preload?
+        // we slice off 4, cuz it starts with 0xFF where the FF is the alpha
+        outputMesh.color = "#" + (await getJson(mesh)).mesh.vertices[0].color.slice(4);
+    }
     if (!outputMesh.width) {
         console.warn(`Unknown mesh: ${mesh}`);
         outputMesh = {
@@ -107,12 +132,19 @@ function getMesh(mesh) {
         ctx.translate(x+outputMesh.x*c.zoomX+c.orbitX, y+outputMesh.y*c.zoomY+c.orbitY);
         //ctx.strokeStyle = "#F003";
         //ctx.strokeRect(0,0,outputMesh.width*c.zoomX, outputMesh.height*c.zoomY);
-        if (c.rot) {
+        if (c.rot || c?.props?.targeted) {
+            let rotAmount = c.rot ?? 0;
+            if (c?.props?.targeted) {
+                rotAmount -= Math.atan2(x,y);
+            }
             ctx.translate(outputMesh.width*c.zoomX/2,outputMesh.height*c.zoomY/2);
-            ctx.rotate(c.rot);
+            ctx.rotate(rotAmount);
             ctx.translate(-outputMesh.width*c.zoomX/2,-outputMesh.height*c.zoomY/2);
         }
         //ctx.strokeRect(0,0,outputMesh.width*c.zoomX, outputMesh.height*c.zoomY);
+        if (outputMesh.color) {
+            img = colorize(img, outputMesh.color);
+        }
         ctx.drawImage(img, 0, 0, outputMesh.width*c.zoomX, outputMesh.height*c.zoomY);
         ctx.restore();
     }
@@ -151,11 +183,26 @@ function getMesh(mesh) {
 async function drawComponent(c) {
     
     //drawUnknown({name:"mouse", x:mousePos[0], y:mousePos[1]});
-    if (c.visual) {
-        const mat = c.visual.material?(await getJson(c.visual.material)):null;
-        const mesh = getMesh(c.visual.mesh);
-        const tex = c.visual.texstage?(await getImg(c.visual.texstage)):null;
-        mesh.render(tex, c);
+    if (c.visual?.length) {
+        for (const visual of c.visual) {
+            const mat = visual.material?(await getJson(visual.material)):null;
+            const mesh = await getMesh(visual.mesh);
+            //const tex = visual.texstage?(await getImg(visual.texstage)):null;
+            let tex = null
+            if (visual.texstage) {
+                let texName = visual.texstage;
+                if ("animationfps" in visual) {
+                    const begin = parseInt(visual.animationbegin);
+                    const end = parseInt(visual.animationend);
+                    const fps = parseFloat(visual.animationfps);
+                    const framesElapsed = Math.floor((Date.now()-c.created)/1000*fps);
+                    const currentFrame = framesElapsed%(end-begin+1);
+                    texName = texName.replace("%04d", currentFrame.toString().padStart(4,0));
+                }
+                tex = await getImg(texName);
+            }
+            mesh.render(tex, c);
+        }
 
         if ((mouseClicked && c.action) || c.effects.find(e=>e.name=="mousein") || c.effects.find(e=>e.name=="mouseout")) {
             const mouseCollide = mesh.collide(c,mousePos);
@@ -176,6 +223,6 @@ async function drawComponent(c) {
         ctx.textBaseline = "middle";
         ctx.fillText(getString(c.caption), c.x, c.y);
     }
-    if (!c.visual) drawUnknown(c);
+    if (!c.visual?.length) drawUnknown(c);
 }
 
